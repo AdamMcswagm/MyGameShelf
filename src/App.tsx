@@ -19,6 +19,10 @@ const emptyDraft: LookupGame = {
   minMinutes: 30, maxMinutes: 60, yearPublished: null, description: '', imageUrl: null, barcode: null,
 }
 
+function getAuthRedirectUrl() {
+  return new URL(window.location.pathname, window.location.origin).toString()
+}
+
 function readDemoGames(): Game[] {
   try {
     const stored = localStorage.getItem(localKey)
@@ -38,6 +42,7 @@ function App() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [message, setMessage] = useState('')
+  const [confirmationPending, setConfirmationPending] = useState(false)
   const [view, setView] = useState<ViewMode>('shelf')
   const [query, setQuery] = useState('')
   const [genreFilter, setGenreFilter] = useState('All genres')
@@ -125,7 +130,7 @@ function App() {
       return
     }
     if (authMode === 'recover') {
-      const { error } = await supabase.auth.resetPasswordForEmail(email)
+      const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: getAuthRedirectUrl() })
       setMessage(error?.message ?? 'Password recovery instructions sent if that email is registered.')
       return
     }
@@ -133,8 +138,12 @@ function App() {
       const { error } = await supabase.auth.signUp({
         email,
         password,
-        options: { data: { username: username.trim() } },
+        options: {
+          data: { username: username.trim() },
+          emailRedirectTo: getAuthRedirectUrl(),
+        },
       })
+      setConfirmationPending(!error)
       setMessage(error?.message ?? 'Account created. Check your email to confirm your address.')
       return
     }
@@ -162,6 +171,16 @@ function App() {
       refresh_token: data.session.refresh_token,
     })
     if (sessionError) setMessage(sessionError.message)
+  }
+
+  async function resendConfirmation() {
+    if (!supabase) return
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email,
+      options: { emailRedirectTo: getAuthRedirectUrl() },
+    })
+    setMessage(error?.message ?? 'A new confirmation email has been sent.')
   }
 
   async function startDemo() {
@@ -299,7 +318,7 @@ function App() {
             <p className="auth-intro">Every box, every favorite, all in one place.</p>
             <form className="auth-form" onSubmit={handleAuth}>
               {(authMode === 'sign-up' || authMode === 'sign-in') && <label>Username<input autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} required minLength={3} /></label>}
-              {(authMode === 'sign-up' || authMode === 'recover') && <label>Email address<input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>}
+              {(authMode === 'sign-up' || authMode === 'recover') && <label>Email address<input type="email" autoComplete="email" value={email} onChange={(event) => { setEmail(event.target.value); setConfirmationPending(false) }} required /></label>}
               {authMode !== 'recover' && <label>Password<input type="password" autoComplete={authMode === 'sign-in' ? 'current-password' : 'new-password'} value={password} onChange={(event) => setPassword(event.target.value)} required minLength={authMode === 'sign-up' ? 12 : 1} /></label>}
               <button className="button button-primary auth-submit" type="submit">{authMode === 'sign-up' ? 'Create account' : authMode === 'recover' ? 'Send recovery email' : 'Sign in'}<ChevronDown size={16} className="button-arrow" /></button>
             </form>
@@ -308,6 +327,7 @@ function App() {
               {authMode === 'sign-in' && <><button onClick={() => setAuthMode('recover')}>Forgot password?</button><span>·</span><button onClick={() => setAuthMode('sign-up')}>Create an account</button></>}
               {authMode !== 'sign-in' && <button onClick={() => setAuthMode('sign-in')}>Back to sign in</button>}
             </div>
+            {authMode === 'sign-up' && confirmationPending && <button className="demo-link" onClick={() => void resendConfirmation()}>Resend confirmation email</button>}
             <button className="demo-link" onClick={() => void startDemo()}><Sparkles size={15} /> Explore the demo shelf</button>
             {!isSupabaseConfigured && <p className="setup-note"><CircleHelp size={15} /> Supabase setup is needed for accounts and cloud storage.</p>}
           </div>

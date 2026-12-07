@@ -30,7 +30,15 @@ Without Supabase environment variables, choose **Explore the demo shelf** on the
    ```
 
    The functions use the project URL, anon key, and service-role key supplied by Supabase at runtime. Keep the service-role key server-side only.
-6. Restart the Vite server after changing `.env.local`.
+6. In **Authentication → URL Configuration**, set the Site URL to `https://adammcswagm.github.io/MyGameShelf/` and add these Redirect URLs:
+
+   ```text
+   https://adammcswagm.github.io/MyGameShelf/**
+   http://localhost:5173/**
+   http://localhost:3000/**
+   ```
+
+   The app sends signup confirmation and password recovery links back to the URL currently running it. Restart the Vite server after changing `.env.local`.
 
 New users register with a unique username, email, and password. Sign-in uses the username; account recovery uses the email. The `account-auth` Edge Function resolves usernames server-side so account email addresses are not exposed during login.
 
@@ -60,7 +68,7 @@ This repository includes a GitHub Actions workflow that builds and publishes the
 3. If using Supabase, add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` under **Settings → Secrets and variables → Actions → New repository secret**. These are public client settings once the site is published; never add a service-role key.
 4. Push a commit to `main`, or manually start **Deploy to GitHub Pages** from the **Actions** tab.
 5. Once the workflow completes, open `https://YOUR_GITHUB_USERNAME.github.io/YOUR_REPOSITORY_NAME/`. For this repository, the expected URL is `https://adammcswagm.github.io/MyGameShelf/`.
-6. In Supabase **Authentication → URL Configuration**, set the site URL to the Pages URL and add it to the allowed redirect URLs.
+6. In Supabase **Authentication → URL Configuration**, set the Site URL to `https://adammcswagm.github.io/MyGameShelf/` and allow `https://adammcswagm.github.io/MyGameShelf/**` as a Redirect URL. The app supplies this URL when requesting confirmation and password recovery emails.
 
 If the Supabase secrets are not set, the site still deploys in browser-only demo mode; sign-in, online lookup, and cross-device cloud storage require Supabase. The workflow derives the project base path from the repository name. For a custom domain, configure that domain in GitHub Pages and change `VITE_BASE_PATH` in `.github/workflows/deploy.yml` to `/`.
 

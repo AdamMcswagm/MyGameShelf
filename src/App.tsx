@@ -142,7 +142,19 @@ function App() {
       body: { username: username.trim(), password },
     })
     if (error || !data?.session?.access_token || !data?.session?.refresh_token) {
-      setMessage(error?.message ?? 'Invalid username or password.')
+      let signInMessage = error?.message ?? 'Invalid username or password.'
+      if (error && 'context' in error && error.context instanceof Response) {
+        try {
+          const errorBody = await error.context.clone().json() as { error?: string; message?: string }
+          signInMessage = errorBody.error ?? errorBody.message ?? signInMessage
+        } catch {
+          signInMessage = error.message
+        }
+      }
+      if (signInMessage === 'Invalid username or password.') {
+        signInMessage = 'Invalid username or password. Sign in with your username, not your email, and confirm your email address if prompted.'
+      }
+      setMessage(signInMessage)
       return
     }
     const { error: sessionError } = await supabase.auth.setSession({

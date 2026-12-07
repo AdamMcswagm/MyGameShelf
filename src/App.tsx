@@ -210,7 +210,16 @@ function App() {
     const { data, error } = await supabase.functions.invoke('game-lookup', { body: { kind, value: value.trim() } })
     setLookupBusy(false)
     if (error) {
-      setMessage(error.message || 'Game lookup failed. You can enter the details manually.')
+      let lookupMessage = error.message || 'Game lookup failed. You can enter the details manually.'
+      if ('context' in error && error.context instanceof Response) {
+        try {
+          const errorBody = await error.context.clone().json() as { error?: string; message?: string }
+          lookupMessage = errorBody.error ?? errorBody.message ?? lookupMessage
+        } catch {
+          lookupMessage = error.message
+        }
+      }
+      setMessage(lookupMessage)
       return
     }
     const results = (data?.results ?? []) as LookupGame[]

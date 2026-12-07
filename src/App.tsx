@@ -1,6 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { BrowserMultiFormatReader } from '@zxing/browser'
 import {
   Archive, ArrowDownUp, BadgePlus, BookOpen, Check, ChevronDown, CircleHelp,
   Clock3, Filter, Gamepad2, Grid2X2, LogOut, MapPin, Menu, Plus, Search,
@@ -397,16 +396,27 @@ function AddGameModal({ mode, setMode, lookupText, setLookupText, results, busy,
     if (mode !== 'scan' || !video) return
     let controls: { stop: () => void } | undefined
     let cancelled = false
-    const reader = new BrowserMultiFormatReader()
-    reader.decodeFromVideoDevice(undefined, video, (result, _error, activeControls) => {
-      controls = activeControls
-      if (!cancelled && result) {
-        const code = result.getText()
-        setLookupText(code)
-        controls.stop()
-        onLookup('barcode', code)
+    void import('@zxing/browser').then(async ({ BrowserMultiFormatReader }) => {
+      if (cancelled) return
+      const reader = new BrowserMultiFormatReader()
+      try {
+        const activeControls = await reader.decodeFromVideoDevice(undefined, video, (result, _error, readerControls) => {
+          controls = readerControls
+          if (!cancelled && result) {
+            const code = result.getText()
+            setLookupText(code)
+            readerControls.stop()
+            onLookup('barcode', code)
+          }
+        })
+        controls = activeControls
+        if (cancelled) activeControls.stop()
+      } catch (error) {
+        if (!cancelled) setScanError(error instanceof Error ? error.message : 'Camera access is not available.')
       }
-    }).catch((error: unknown) => setScanError(error instanceof Error ? error.message : 'Camera access is not available.'))
+    }).catch((error: unknown) => {
+      if (!cancelled) setScanError(error instanceof Error ? error.message : 'Camera access is not available.')
+    })
     return () => {
       cancelled = true
       controls?.stop()

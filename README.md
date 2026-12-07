@@ -51,6 +51,17 @@ For the requested initial password, use `Password` only as a temporary credentia
 
 Title search uses BoardGameGeek's public XML API and reads title, player range, play time, publisher, categories, year, description, and thumbnail where available. Barcode lookup first asks UPCitemdb's trial endpoint to resolve a product name, then enriches that title with BoardGameGeek data. Public lookup services can return incomplete matches or enforce rate limits; manual entry remains available. Camera scanning requires HTTPS (or localhost) and browser camera permission.
 
-## Deploy
+## Deploy on GitHub Pages
 
-Run `npm run build`, then deploy the generated `dist/` folder to a static host such as Vercel, Netlify, or Cloudflare Pages. Configure the same two public Supabase variables in the host's environment settings and set the deployed site URL in Supabase Authentication URL configuration.
+This repository includes a GitHub Actions workflow that builds and publishes the app to GitHub Pages whenever changes are pushed to `main`.
+
+1. Push the repository to GitHub.
+2. In the repository, open **Settings → Pages** and set the build and deployment source to **GitHub Actions**.
+3. If using Supabase, add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` under **Settings → Secrets and variables → Actions → New repository secret**. These are public client settings once the site is published; never add a service-role key.
+4. Push a commit to `main`, or manually start **Deploy to GitHub Pages** from the **Actions** tab.
+5. Once the workflow completes, open `https://YOUR_GITHUB_USERNAME.github.io/YOUR_REPOSITORY_NAME/`. For this repository, the expected URL is `https://adammcswagm.github.io/MyGameShelf/`.
+6. In Supabase **Authentication → URL Configuration**, set the site URL to the Pages URL and add it to the allowed redirect URLs.
+
+If the Supabase secrets are not set, the site still deploys in browser-only demo mode; sign-in, online lookup, and cross-device cloud storage require Supabase. The workflow derives the project base path from the repository name. For a custom domain, configure that domain in GitHub Pages and change `VITE_BASE_PATH` in `.github/workflows/deploy.yml` to `/`.
+
+To test the production build locally, run `npm ci` and `npm run build`. The generated `dist/` directory can also be hosted by another static hosting provider.

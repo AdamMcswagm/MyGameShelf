@@ -17,15 +17,28 @@ Deno.serve(async (request) => {
     const anonKey = Deno.env.get('SUPABASE_ANON_KEY')!
     const adminClient = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
     const authClient = createClient(url, anonKey)
-    const { data: profile } = await adminClient.from('profiles').select('id').eq('username', username.trim().toLowerCase()).maybeSingle()
-    const userResult = profile
-      ? await adminClient.auth.admin.getUserById(profile.id)
-      : { data: { user: null }, error: null }
-    const accountEmail = userResult.data.user?.email ?? 'no-account@mygameshelf.invalid'
+    const { data: profile, error: profileError } = await adminClient.from('profiles').select('id').eq('username', username.trim().toLowerCase()).maybeSingle()
+    if (profileError) {
+      console.error('account-auth profile lookup failed', { code: profileError.code })
+      return json({ error: 'Unable to verify this account right now.' }, 500)
+    }
+    if (!profile) return json({ error: 'Invalid username or password.' }, 401)
+
+    const { data: userData, error: userError } = await adminClient.auth.admin.getUserById(profile.id)
+    if (userError || !userData.user?.email) {
+      console.error('account-auth user lookup failed', { code: userError?.code, status: userError?.status })
+      return json({ error: 'Unable to verify this account right now.' }, 500)
+    }
+
+    const accountEmail = userData.user.email
     const { data, error } = await authClient.auth.signInWithPassword({ email: accountEmail, password })
-    if (error || !data.session) return json({ error: 'Invalid username or password.' }, 401)
+    if (error || !data.session) {
+      console.warn('account-auth password sign-in rejected', { code: error?.code, status: error?.status })
+      return json({ error: 'Invalid username or password.' }, 401)
+    }
     return json({ session: data.session })
-  } catch {
+  } catch (error) {
+    console.error('account-auth unexpected failure', { name: error instanceof Error ? error.name : 'unknown' })
     return json({ error: 'Invalid username or password.' }, 400)
   }
 })

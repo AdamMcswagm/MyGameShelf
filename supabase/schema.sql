@@ -55,6 +55,9 @@ grant select on public.profiles to authenticated;
 grant update (username) on public.profiles to authenticated;
 grant select, insert, update, delete on public.games to authenticated;
 grant select on public.app_settings to anon, authenticated;
+grant all privileges on public.profiles to service_role;
+grant all privileges on public.games to service_role;
+grant all privileges on public.app_settings to service_role;
 
 create or replace function public.create_profile_for_new_user()
 returns trigger

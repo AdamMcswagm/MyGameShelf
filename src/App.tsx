@@ -9,7 +9,11 @@ import { coverStyles, sampleGames } from './data'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 import type { Game, GameDraft, UserProfile } from './types'
 
-type LookupGame = Omit<GameDraft, 'location'>
+type LookupGame = Omit<GameDraft, 'location'> & {
+  catalogId?: string
+  summaryOnly?: boolean
+  approximate?: boolean
+}
 type AuthMode = 'sign-in' | 'sign-up' | 'recover'
 type ViewMode = 'shelf' | 'admin'
 
@@ -199,11 +203,11 @@ function App() {
     setView('shelf')
   }
 
-  async function lookupGames(kind: 'search' | 'barcode', value: string) {
-    if (!value.trim()) return
+  async function lookupGames(kind: 'search' | 'barcode' | 'details', value: string): Promise<LookupGame[] | null> {
+    if (!value.trim()) return null
     if (!supabase || !session || session.id === 'demo') {
       setMessage('Online lookup needs a connected Supabase project. Use manual entry in the meantime.')
-      return
+      return null
     }
     setLookupBusy(true)
     setMessage('')
@@ -220,12 +224,28 @@ function App() {
         }
       }
       setMessage(lookupMessage)
-      return
+      return null
     }
     const results = (data?.results ?? []) as LookupGame[]
+    if (kind === 'details') return results
     setLookupResults(results)
-    if (kind === 'barcode' && results[0]) setDraft({ ...emptyDraft, ...results[0], barcode: value })
-    if (!results.length) setMessage('No matching games found. Try a different title or enter the details manually.')
+    if (!results.length) {
+      setMessage(kind === 'barcode'
+        ? 'No game matched that barcode. Search by title or enter the details manually.'
+        : 'No matching games found. Try a different title or enter the details manually.')
+    }
+    return results
+  }
+
+  async function addSelectedGame(game: LookupGame) {
+    if (!game.catalogId) {
+      await saveGame(game)
+      return
+    }
+    const details = await lookupGames('details', game.catalogId)
+    if (!details?.[0]) return
+    setLookupResults([])
+    await saveGame({ ...details[0], barcode: game.barcode ?? details[0].barcode })
   }
 
   async function saveGame(game: LookupGame) {
@@ -394,12 +414,12 @@ function App() {
           </section>
         </> : <AdminView users={adminUsers} appTitle={appTitle} setAppTitle={setAppTitle} target={adminTarget} setTarget={setAdminTarget} password={adminPassword} setPassword={setAdminPassword} onSavePassword={() => void adminAction('reset-password')} onSaveSettings={() => void adminAction('update-settings')} />}
 
-        <footer className="page-footer"><span>MYGAMESHELF</span><span>Made for the next game night.</span></footer>
+        <footer className="page-footer"><span>MYGAMESHELF</span><span>Data from <a href="https://theboardgamedb.com" target="_blank" rel="noreferrer">theboardgamedb.com</a></span><span>Made for the next game night.</span></footer>
       </main>
 
       {message && view === 'admin' && <div className="toast-message admin-toast" role="status"><span>{message}</span><button aria-label="Dismiss message" onClick={() => setMessage('')}><X size={15} /></button></div>}
       {needsPasswordChange && <Modal title="Update your password" subtitle="Your administrator issued a temporary password. Set a new one to continue." onClose={() => undefined} closeable={false}><form className="stacked-form" onSubmit={changeOwnPassword}><label>New password<input type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} minLength={12} required /></label><small>Use at least 12 characters.</small><button className="button button-primary" type="submit">Update password</button>{message && <p className="inline-message">{message}</p>}</form></Modal>}
-      {addOpen && <AddGameModal mode={addMode} setMode={setAddMode} lookupText={lookupText} setLookupText={setLookupText} results={lookupResults} busy={lookupBusy} draft={draft} setDraft={setDraft} saveBusy={saveBusy} onLookup={(kind, value) => void lookupGames(kind, value)} onSave={(game) => void saveGame(game)} onClose={() => setAddOpen(false)} message={message} />}
+      {addOpen && <AddGameModal mode={addMode} setMode={setAddMode} lookupText={lookupText} setLookupText={setLookupText} results={lookupResults} busy={lookupBusy} draft={draft} setDraft={setDraft} saveBusy={saveBusy} onLookup={(kind, value) => void lookupGames(kind, value)} onSelect={(game) => void addSelectedGame(game)} onSave={(game) => void saveGame(game)} onClose={() => setAddOpen(false)} message={message} />}
     </div>
   )
 }
@@ -416,7 +436,7 @@ function GameCard({ game, index, onRemove }: { game: Game; index: number; onRemo
   </article>
 }
 
-function AddGameModal({ mode, setMode, lookupText, setLookupText, results, busy, draft, setDraft, saveBusy, onLookup, onSave, onClose, message }: {
+function AddGameModal({ mode, setMode, lookupText, setLookupText, results, busy, draft, setDraft, saveBusy, onLookup, onSelect, onSave, onClose, message }: {
   mode: 'search' | 'scan' | 'manual'
   setMode: (mode: 'search' | 'scan' | 'manual') => void
   lookupText: string
@@ -427,6 +447,7 @@ function AddGameModal({ mode, setMode, lookupText, setLookupText, results, busy,
   setDraft: (draft: LookupGame) => void
   saveBusy: boolean
   onLookup: (kind: 'search' | 'barcode', value: string) => void
+  onSelect: (game: LookupGame) => void
   onSave: (game: LookupGame) => void
   onClose: () => void
   message: string
@@ -465,17 +486,20 @@ function AddGameModal({ mode, setMode, lookupText, setLookupText, results, busy,
   }, [mode, video])
 
   const update = (key: keyof LookupGame, value: string | number | null) => setDraft({ ...draft, [key]: value })
+  const resultList = results.length > 0 && <div className="lookup-results">{results.map((result, index) => <button className="lookup-result" key={`${result.catalogId}-${index}`} onClick={() => onSelect(result)}><span className={`result-art ${coverStyles[index % coverStyles.length]}`}><Gamepad2 size={18} /></span><span className="result-copy"><strong>{result.title}</strong><small>{result.summaryOnly
+    ? `${result.minPlayers}–${result.maxPlayers} players · ${result.yearPublished ?? 'Year unknown'}${result.approximate ? ' · Close match' : ''}`
+    : `${result.publisher || 'Publisher unknown'} · ${result.minPlayers}–${result.maxPlayers} players · ${result.minMinutes}–${result.maxMinutes} min`}</small></span><Plus size={17} /></button>)}</div>
   return <Modal title="Add a game" subtitle="Find it online, scan the box, or enter the details yourself." onClose={onClose}>
     <div className="modal-tabs" role="tablist" aria-label="Add game method">
       <button className={mode === 'search' ? 'tab-active' : ''} onClick={() => setMode('search')}><Search size={15} /> Search online</button>
       <button className={mode === 'scan' ? 'tab-active' : ''} onClick={() => setMode('scan')}><BadgePlus size={15} /> Scan barcode</button>
       <button className={mode === 'manual' ? 'tab-active' : ''} onClick={() => setMode('manual')}><Plus size={15} /> Manual entry</button>
     </div>
-    {mode === 'search' && <div className="lookup-area"><form className="lookup-form" onSubmit={(event) => { event.preventDefault(); onLookup('search', lookupText) }}><Search size={17} /><input autoFocus value={lookupText} onChange={(event) => setLookupText(event.target.value)} placeholder="Search by game title..." aria-label="Game title" /><button className="button button-primary" disabled={busy || !lookupText.trim()}>{busy ? 'Searching...' : 'Search'}</button></form><p className="lookup-hint">Searches BoardGameGeek for game details.</p>{results.length > 0 && <div className="lookup-results">{results.map((result, index) => <button className="lookup-result" key={`${result.title}-${index}`} onClick={() => onSave(result)}><span className={`result-art ${coverStyles[index % coverStyles.length]}`}><Gamepad2 size={18} /></span><span className="result-copy"><strong>{result.title}</strong><small>{result.publisher || 'Publisher unknown'} · {result.minPlayers}–{result.maxPlayers} players · {result.minMinutes}–{result.maxMinutes} min</small></span><Plus size={17} /></button>)}</div>}</div>}
-    {mode === 'scan' && <div className="scanner-area"><div className="scanner-frame"><video ref={setVideo} muted playsInline /><span className="scan-corners" /></div><p>Hold the barcode inside the frame.</p>{scanError && <p className="inline-message">{scanError}</p>}{lookupText && <div className="scan-code"><Check size={15} /> Barcode detected: {lookupText}</div>}{busy && <div className="lookup-loading">Looking up game details...</div>}</div>}
+    {mode === 'search' && <div className="lookup-area"><form className="lookup-form" onSubmit={(event) => { event.preventDefault(); onLookup('search', lookupText) }}><Search size={17} /><input autoFocus value={lookupText} onChange={(event) => setLookupText(event.target.value)} placeholder="Search by game title..." aria-label="Game title" /><button className="button button-primary" disabled={busy || !lookupText.trim()}>{busy ? 'Searching...' : 'Search'}</button></form><p className="lookup-hint">Data from <a href="https://theboardgamedb.com" target="_blank" rel="noreferrer">theboardgamedb.com</a>.</p>{resultList}</div>}
+    {mode === 'scan' && <><div className="scanner-area"><div className="scanner-frame"><video ref={setVideo} muted playsInline /><span className="scan-corners" /></div><p>Hold the barcode inside the frame.</p>{scanError && <p className="inline-message">{scanError}</p>}{lookupText && <div className="scan-code"><Check size={15} /> Barcode detected: {lookupText}</div>}{busy && <div className="lookup-loading">Looking up game details...</div>}</div>{resultList}<p className="lookup-hint attribution-hint">Data from <a href="https://theboardgamedb.com" target="_blank" rel="noreferrer">theboardgamedb.com</a>.</p></>}
     {mode === 'manual' && <GameEntryForm draft={draft} update={update} onSave={onSave} saveBusy={saveBusy} />}
     {mode !== 'manual' && message && <p className="inline-message modal-message">{message}</p>}
-    {mode === 'search' && results.length > 0 && <p className="modal-footnote">Choose a result to add it. You can edit details later from your shelf.</p>}
+    {(mode === 'search' || mode === 'scan') && results.length > 0 && <p className="modal-footnote">Choose a result to add it. You can edit details later from your shelf.</p>}
     {mode === 'scan' && <div className="scanner-bottom"><button className="text-button" onClick={() => setMode('manual')}>Enter details manually</button></div>}
   </Modal>
 }

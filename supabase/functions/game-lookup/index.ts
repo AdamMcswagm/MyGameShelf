@@ -37,6 +37,11 @@ Deno.serve(async (request) => {
     const { data: authData, error: authError } = await authClient.auth.getUser()
     if (authError || !authData.user) return json({ error: 'Authentication required.' }, 401)
 
+    const bggApiToken = Deno.env.get('BGG_API_TOKEN')
+    if (!bggApiToken) {
+      return json({ error: 'Game search is not configured yet. Add an approved BoardGameGeek API token to Supabase Edge Function secrets.' }, 503)
+    }
+
     const { kind, value } = await request.json() as { kind: 'search' | 'barcode'; value: string }
     if (!value?.trim() || value.length > 120) return json({ error: 'Enter a valid game title or barcode.' }, 400)
     let searchTerm = value.trim()
@@ -51,16 +56,22 @@ Deno.serve(async (request) => {
     }
 
     const searchUrl = `https://boardgamegeek.com/xmlapi2/search?type=boardgame&query=${encodeURIComponent(searchTerm)}`
-    const searchResponse = await fetchBgg(searchUrl)
-    if (!searchResponse.ok) return json({ error: 'The game catalog is temporarily unavailable.' }, 502)
+    const searchResponse = await fetchBgg(searchUrl, bggApiToken)
+    if (!searchResponse.ok) {
+      console.error('game-lookup BGG search failed', { status: searchResponse.status })
+      return json({ error: bggErrorMessage(searchResponse.status) }, searchResponse.status === 401 || searchResponse.status === 403 ? 503 : 502)
+    }
     const searchXml = xmlParser.parse(await searchResponse.text())
     const ids = asRecords(searchXml.items?.item).slice(0, 8)
       .map((item) => item['@_id'])
       .filter((id): id is string => typeof id === 'string' && id.length > 0)
     if (!ids.length) return json({ results: [] })
 
-    const detailResponse = await fetchBgg(`https://boardgamegeek.com/xmlapi2/thing?id=${ids.join(',')}&stats=1`)
-    if (!detailResponse.ok) return json({ error: 'Game details could not be loaded. Try again shortly.' }, 502)
+    const detailResponse = await fetchBgg(`https://boardgamegeek.com/xmlapi2/thing?id=${ids.join(',')}&stats=1`, bggApiToken)
+    if (!detailResponse.ok) {
+      console.error('game-lookup BGG detail request failed', { status: detailResponse.status })
+      return json({ error: bggErrorMessage(detailResponse.status) }, detailResponse.status === 401 || detailResponse.status === 403 ? 503 : 502)
+    }
     const detailXml = xmlParser.parse(await detailResponse.text())
     const results: BggGame[] = asRecords(detailXml.items?.item).map((item) => {
       const links = asRecords(item.link)
@@ -114,11 +125,19 @@ function xmlText(value: unknown) {
   return ''
 }
 
-async function fetchBgg(url: string) {
-  let response = await fetch(url)
+function bggErrorMessage(status: number) {
+  if (status === 401 || status === 403) {
+    return 'BoardGameGeek rejected its API token. Check that the application is approved and the current token is set in Supabase.'
+  }
+  return 'The game catalog is temporarily unavailable. Please try again or enter the game manually.'
+}
+
+async function fetchBgg(url: string, token: string) {
+  const options = { headers: { Authorization: `Bearer ${token}`, Accept: 'application/xml' } }
+  let response = await fetch(url, options)
   for (let attempt = 0; response.status === 202 && attempt < 4; attempt++) {
     await new Promise((resolve) => setTimeout(resolve, 1100))
-    response = await fetch(url)
+    response = await fetch(url, options)
   }
   return response
 }

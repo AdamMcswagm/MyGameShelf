@@ -57,7 +57,7 @@ For the requested initial password, use `Password` only as a temporary credentia
 
 ## Game data and barcode lookup
 
-Title search uses BoardGameGeek's public XML API and reads title, player range, play time, publisher, categories, year, description, and thumbnail where available. Barcode lookup first asks UPCitemdb's trial endpoint to resolve a product name, then enriches that title with BoardGameGeek data. Public lookup services can return incomplete matches or enforce rate limits; manual entry remains available. Camera scanning requires HTTPS (or localhost) and browser camera permission.
+Title search uses BoardGameGeek's XML API and reads title, player range, play time, publisher, categories, year, description, and thumbnail where available. BGG now requires a registered and approved application for almost all XML API requests; approval can take a week or more. Register at [boardgamegeek.com/applications](https://boardgamegeek.com/applications), create an application token after approval, then add it in Supabase under **Edge Functions → Secrets** with the name `BGG_API_TOKEN`. Do not add this token to GitHub Pages or a `VITE_` variable. Public-facing apps using BGG data must display the official Powered by BGG logo linked to BoardGameGeek. Barcode lookup first asks UPCitemdb's trial endpoint to resolve a product name, then enriches that title with BoardGameGeek data. Public lookup services can return incomplete matches or enforce rate limits; manual entry remains available. Camera scanning requires HTTPS (or localhost) and browser camera permission.
 
 ## Deploy on GitHub Pages
 
